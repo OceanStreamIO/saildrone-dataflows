@@ -29,7 +29,7 @@ def setup_and_cleanup():
     yield
 
 
-# @pytest.mark.usefixtures("setup_and_cleanup")
+@pytest.mark.usefixtures("setup_and_cleanup")
 def test_geoparquet_data_integrity():
     """
     Test the data integrity of the GeoParquet file and perform example geospatial queries.

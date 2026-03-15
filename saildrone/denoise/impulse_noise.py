@@ -55,16 +55,22 @@ def impulsive_noise_mask(
         raise ValueError("ping_lags must contain positive integers")
 
     Sv_db = channel_ds["Sv"]
-    range_values = channel_ds[range_coord]  # coordinate
+    range_values = channel_ds[range_coord]  # coordinate (may be 2D after isel(channel))
     ping_dim = "ping_time"
     range_dim = range_values.dims[0]
+
+    # Get 1D range vector for calculations that need scalar spacing
+    if range_values.ndim > 1:
+        range_1d = range_values.isel(ping_time=0).drop_vars("ping_time", errors="ignore").compute()
+    else:
+        range_1d = range_values.compute()
 
     if isinstance(bin_cfg, (float, str)):
         s = str(bin_cfg).strip()
         if not s.isdigit() or s.lower().endswith("m"):
             # interpret as metres
             window_m = float(s.rstrip("mM"))
-            dz = channel_ds[range_coord].diff(range_dim).median().item()
+            dz = range_1d.diff(range_dim).median().item()
             bin_sz = max(1, int(round(window_m / abs(dz))))
         else:
             bin_sz = max(1, int(s))
@@ -72,9 +78,13 @@ def impulsive_noise_mask(
         bin_sz = max(1, int(bin_cfg))
 
     # 2. vertical pooling in linear domain (optional)
-    if np.all(np.diff(range_values) < 0):  # descending grid → sort ascending
-        Sv_db = Sv_db.sortby(range_coord)
-        range_values = range_values.sortby(range_coord)
+    if np.all(np.diff(range_1d.values) < 0):  # descending grid → sort ascending
+        Sv_db = Sv_db.sortby(range_dim)
+        range_values = channel_ds[range_coord].sortby(range_dim)
+        if range_values.ndim > 1:
+            range_1d = range_values.isel(ping_time=0).drop_vars("ping_time", errors="ignore")
+        else:
+            range_1d = range_values
 
     Sv_lin = 10.0 ** (Sv_db / 10.0)
 
@@ -83,7 +93,7 @@ def impulsive_noise_mask(
             Sv_lin
             .coarsen({range_dim: bin_sz}, boundary="trim")
             .mean(skipna=True)
-            .interp({range_dim: range_values}, method="nearest")
+            .interp({range_dim: range_1d}, method="nearest")
         )
     Sv_sm_db = 10.0 * np.log10(Sv_lin)
     if cut_above is not None:

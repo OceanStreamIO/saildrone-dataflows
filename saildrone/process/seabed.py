@@ -258,16 +258,22 @@ def compute_seabed_line(
     pings_after_cont = int(cand.any(dim=vdim).sum().compute())
     _dbg(f"[8] Continuity ≥2 of 5 pings: {pings_after_cont} pings keep candidates")
 
-    # 9) Pick the deepest True per ping
+    # 9) Pick the shallowest True per ping (first-return = true seabed,
+    #    avoids selecting double-bounce false bottoms below the real one)
     vdim_indices = xr.DataArray(
         np.arange(cand.sizes[vdim]), dims=vdim, coords={vdim: cand[vdim]}
     )
-    idx_primary = (cand * vdim_indices).max(dim=vdim)
-    _dbg("[9] Deepest indices extracted")
+    big = cand.sizes[vdim]  # sentinel for "no candidate"
+    idx_or_big = xr.where(cand, vdim_indices, big)
+    idx_primary = idx_or_big.min(dim=vdim)
+    idx_primary = xr.where(idx_primary < big, idx_primary, big - 1)
+    _dbg("[9] Shallowest indices extracted (first-return seabed)")
 
     # 10) Safe fallback (if no cand True, pick first Sv > thr2 or bottom)
     fallback_mask = ((Sv_filtered > thr2) & gate)  # ❶
-    idx_fb = (fallback_mask * vdim_indices).max(dim=vdim).fillna(cand.sizes[vdim] - 1)
+    fb_or_big = xr.where(fallback_mask, vdim_indices, big)
+    idx_fb = fb_or_big.min(dim=vdim)
+    idx_fb = xr.where(idx_fb < big, idx_fb, big - 1)
     has_bot = cand.any(dim=vdim)
     idx = xr.where(has_bot, idx_primary, idx_fb)
 

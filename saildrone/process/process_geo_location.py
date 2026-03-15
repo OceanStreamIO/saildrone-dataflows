@@ -1,9 +1,8 @@
 import geopandas as gpd
 import pandas as pd
-
-from .location import extract_location_data
 from shapely.geometry import Point
 from datetime import datetime, timedelta
+from .location import extract_location_data
 
 
 def process_geo_location(file_name, geo_data, metadata):

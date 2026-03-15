@@ -2,25 +2,16 @@ import os
 from typing import Union, Mapping
 
 import matplotlib.pyplot as plt
-from matplotlib.ticker import AutoMinorLocator
 import holoviews as hv
-import hvplot.xarray
 import numpy as np
 import pandas as pd
 import panel as pn
-from bokeh.models import HoverTool
-import dask.array as dsa
 import matplotlib.dates as mdates
 import xarray as xr
 import shutil
 import traceback
 import re
 
-import plotly.graph_objects as go
-import matplotlib.cm as _mpl_cm
-import matplotlib.colors as _mpl_colors
-
-from bokeh.resources import INLINE
 from pathlib import Path
 from saildrone.store import upload_folder_to_blob_storage
 
@@ -71,7 +62,7 @@ def plot_sv_data(ds_Sv: xr.Dataset, file_base_name: str, output_path: str = None
             print(f"Error plotting echogram for channel {channel}: {e}")
             traceback.print_exc()
     else:
-        for ch in range(ds_Sv.dims['channel']):
+        for ch in range(ds_Sv.sizes['channel']):
             try:
                 echogram_files.append(plot_fn(ch))
             except Exception as e:
@@ -358,7 +349,7 @@ def plot_and_upload_echograms(sv_dataset, cruise_id=None, file_base_name=None, s
                                   title_template=title_template)
 
     if create_interactive_pages:
-        n_ch = sv_dataset.dims["channel"]
+        n_ch = sv_dataset.sizes["channel"]
         for ch in range(n_ch):
             html_path = f"{file_base_name}_{ch}.html"
             export_interactive_echogram(sv_dataset, ch, out_html=f"{echograms_output_path}/{html_path}")
@@ -480,9 +471,17 @@ def prepare_channel_da(
     safe_label = ch_label.replace(" ", "-")
 
     # choose vertical axis
-    if "depth" in da.coords:
+    if "depth" in da.dims:
         ydim = "depth"
-    elif "echo_range" in da.coords:
+    elif "echo_range" in da.dims:
+        ydim = "echo_range"
+    elif "depth" in da.coords and "range_sample" in da.dims:
+        # depth is a coordinate over range_sample — swap dims for plotting
+        da = da.swap_dims({"range_sample": "depth"})
+        ydim = "depth"
+    elif "echo_range" in da.coords and "range_sample" in da.dims:
+        # echo_range is a coordinate over range_sample — swap dims for plotting
+        da = da.swap_dims({"range_sample": "echo_range"})
         ydim = "echo_range"
     else:
         ydim = depth_fallback

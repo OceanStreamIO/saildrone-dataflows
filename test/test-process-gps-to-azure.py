@@ -1,7 +1,10 @@
 import pandas as pd
 import pytest
+from dotenv import load_dotenv
 from saildrone.process import consolidate_csv_to_geoparquet_partitioned
 from saildrone.store import ensure_container_exists, open_geo_parquet
+
+load_dotenv()
 
 
 TEST_DATA_FOLDER = "./test/gps-data"

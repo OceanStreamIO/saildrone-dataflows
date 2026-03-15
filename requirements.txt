@@ -6,8 +6,9 @@ bokeh==3.6.1
 numpy==1.26.4
 dask==2024.9.0
 distributed==2024.9.0
-numcodecs==0.14.1
+numcodecs
 pydantic==2.10.1
+pydantic-settings>=2.6.0
 bottleneck==1.5.0
 pydantic_core==2.27.1
 cloudpickle==3.0.0
@@ -19,7 +20,7 @@ geopandas
 prefect-dask==0.3.1
 tornado==6.4.2
 prefect==3.0.3
-git+https://github.com/OceanStreamIO/echopype-dev.git@oceanstream-iotedge#egg=echopype
+# echopype installed from local fork: echopype-main
 prefect[dask]
 matplotlib
 openpyxl
@@ -28,8 +29,7 @@ requests
 psycopg2-binary
 netCDF4
 fsspec==2025.3.2
-xarray==2024.11.0
-xarray-datatree==0.0.6
+xarray>=2025.1.0
 holoviews
 panel
 hvplot

@@ -16,12 +16,11 @@ from echopype.echodata.api import open_converted
 from echopype.mask import apply_mask
 from echopype.commongrid import compute_MVBS, compute_NASC
 from echopype.clean import mask_transient_noise
-from saildrone.denoise import (get_impulse_noise_mask,
-                               create_multichannel_mask,
-                               get_attenuation_mask,
-                               remove_background_noise,
-                               get_transient_noise_mask)
-from saildrone.process.plot import plot_noise_mask
+from saildrone.denoise import (impulsive_noise_mask,
+                               attenuation_mask,
+                               background_noise_mask,
+                               transient_noise_mask,
+                               build_full_mask, apply_full_mask)
 from saildrone.process.workflow import compute_sv
 from saildrone.store import PostgresDB, FileSegmentService
 from saildrone.process import (process_converted_file, query_location_points_between_timestamps, plot_sv_data,

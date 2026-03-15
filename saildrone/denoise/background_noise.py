@@ -63,6 +63,8 @@ def background_noise_mask(
     Sv = ds_channel["Sv"]
 
     range_values = ds_channel[rng_var]
+    # Resolve the actual dimension name from the coordinate
+    range_dim = range_values.dims[0]  # e.g. "range_sample" when rng_var="echo_range"
 
     # 3. remove TVG: 20 log10(r) + 2 α r
     r_safe = xr.where(range_values > 0, range_values, np.nan)
@@ -73,14 +75,14 @@ def background_noise_mask(
     power_lin = 10.0 ** (Sv_flat_db / 10.0)  # TVG-removed power
     binned_lin = power_lin.coarsen(
         ping_time=ping_win,
-        **{rng_var: rng_win},
+        **{range_dim: rng_win},
         boundary="pad",
     ).mean()  # dask-aware
 
     # convert to dB for taking a depth statistic
     binned_db = 10.0 * np.log10(binned_lin.where(binned_lin > 0))
 
-    binned_db = binned_db.chunk({rng_var: -1})
+    binned_db = binned_db.chunk({range_dim: -1})
 
     # optional guard: exclude DSL from the depth statistic
     if guard_mode:
@@ -100,9 +102,9 @@ def background_noise_mask(
 
     # 5. back to dB ‐ cap floor
     if depth_stat == "min":
-        noise_1d_db = binned_db.min(dim=rng_var, skipna=True)
+        noise_1d_db = binned_db.min(dim=range_dim, skipna=True)
     elif depth_stat == "quantile":
-        noise_1d_db = binned_db.quantile(depth_quantile, dim=rng_var, skipna=True)
+        noise_1d_db = binned_db.quantile(depth_quantile, dim=range_dim, skipna=True)
         # squeeze the helper 'quantile' dim if present
         if "quantile" in noise_1d_db.dims:
             noise_1d_db = noise_1d_db.squeeze("quantile", drop=True)

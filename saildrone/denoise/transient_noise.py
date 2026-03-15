@@ -186,7 +186,7 @@ def transient_noise_mask(
 ) -> Tuple[xr.DataArray, xr.DataArray]:
     print('params', params)
 
-    rng = params.get("range_coord", "depth")
+    rng = params.get("range_coord", "echo_range")
     ping_win = int(params.get("ping_window", 5))  # pings on each side
     thr = params.get("threshold", (10.0, 7.0))  # (thr0, thr1) or single
     excl_above = float(params.get("exclude_above", 250.0))
@@ -194,6 +194,17 @@ def transient_noise_mask(
     ref_max_m = params.get("ref_max", None)  # meters
     jumps_m = float(params.get("jumps", 5.0))
     maxts = float(params.get("maxts", -35.0))
+
+    # Resolve the actual dimension name from the coordinate
+    range_values = channel_dataset[rng]
+    range_dim = range_values.dims[0]  # e.g. "range_sample" when rng="echo_range"
+
+    # Get 1D range vector (echo_range may be 2D after isel(channel=ch))
+    if range_values.ndim > 1:
+        r = range_values.isel(ping_time=0).values.astype(float)
+    else:
+        r = range_values.values.astype(float)
+    Z = r.size
 
     # thresholds
     if isinstance(thr, (tuple, list)) and len(thr) == 2:
@@ -203,13 +214,10 @@ def transient_noise_mask(
         thr1 = max(2.0, thr0 - 3.0)
 
     # ensure 2-D (T,Z) and reasonable chunks
-    Sv_db_TZ = channel_dataset["Sv"].transpose("ping_time", rng)
-    Sv_db_ZT = Sv_db_TZ.transpose(rng, "ping_time")
+    Sv_db_TZ = channel_dataset["Sv"].transpose("ping_time", range_dim)
+    Sv_db_ZT = Sv_db_TZ.transpose(range_dim, "ping_time")
     # pick chunks >> n along time; leave depth chunked (or full column)
-    Sv_db_ZT = Sv_db_ZT.chunk({"ping_time": max(1024, 4 * (2 * ping_win + 1)), rng: -1})
-
-    r = channel_dataset[rng].values.astype(float)
-    Z = r.size
+    Sv_db_ZT = Sv_db_ZT.chunk({"ping_time": max(1024, 4 * (2 * ping_win + 1)), range_dim: -1})
 
     # default deep reference if not provided
     if ref_min_m is None or ref_max_m is None:
@@ -244,21 +252,21 @@ def transient_noise_mask(
     )
 
     # wrap mask back to xarray with original dims
-    mask_T = xr.DataArray(mask_da, dims=(rng, "ping_time"),
-                          coords={rng: Sv_db_ZT[rng], "ping_time": Sv_db_ZT["ping_time"]})
-    mask_T = mask_T.transpose("ping_time", rng)
+    mask_T = xr.DataArray(mask_da, dims=(range_dim, "ping_time"),
+                          coords={range_dim: Sv_db_ZT[range_dim], "ping_time": Sv_db_ZT["ping_time"]})
+    mask_T = mask_T.transpose("ping_time", range_dim)
 
     # unfeasible mask: cheap, no overlap needed
     # edges in time, and deep layer fully NaN
     T = Sv_db_TZ.sizes["ping_time"]
 
-    edge = xr.zeros_like(Sv_db_TZ.isel({rng: 0}), dtype=bool)  # (T,)
+    edge = xr.zeros_like(Sv_db_TZ.isel({range_dim: 0}), dtype=bool)  # (T,)
     if ping_win > 0:
         edge[:ping_win] = True
         edge[-ping_win:] = True
 
-    deep = channel_dataset["Sv"].transpose(rng, "ping_time").isel({rng: slice(up, lw)})
-    deep_any = xr.apply_ufunc(np.isfinite, deep, dask="parallelized", output_dtypes=[bool]).any(rng)
+    deep = channel_dataset["Sv"].transpose(range_dim, "ping_time").isel({range_dim: slice(up, lw)})
+    deep_any = xr.apply_ufunc(np.isfinite, deep, dask="parallelized", output_dtypes=[bool]).any(range_dim)
     deep_allnan = ~deep_any  # (T,)
 
     mask_U_1d = edge | deep_allnan

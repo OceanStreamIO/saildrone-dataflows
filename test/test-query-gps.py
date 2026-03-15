@@ -6,21 +6,29 @@ import geopandas as gpd
 from shapely.geometry import Point, Polygon, box
 from saildrone.process import consolidate_csv_to_geoparquet_partitioned
 
-PARTITIONED_DATA_PATH = "./test/gps-processed"
+TEST_DATA_FOLDER = "./test/gps-data"
+OUTPUT_FOLDER = "./test/gps-processed"
+PARTITIONED_DATA_PATH = OUTPUT_FOLDER
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture(scope="module")
 def setup_and_cleanup():
     """
-    Fixture to set up the test environment: clear the output folder and process the CSV files.
+    Fixture to set up the test environment: process the CSV files if not already done.
     """
-    # Clear the output folder
-    if os.path.exists(OUTPUT_FOLDER):
-        shutil.rmtree(OUTPUT_FOLDER)
-    os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+    # Only process if output doesn't already have parquet files
+    has_data = False
+    if os.path.exists(PARTITIONED_DATA_PATH):
+        for root, dirs, files in os.walk(PARTITIONED_DATA_PATH):
+            if any(f.endswith('.parquet') for f in files):
+                has_data = True
+                break
 
-    # Process CSV files to create a single GeoParquet file
-    consolidate_csv_to_geoparquet_partitioned(TEST_DATA_FOLDER, PARTITIONED_DATA_PATH)
+    if not has_data:
+        if os.path.exists(OUTPUT_FOLDER):
+            shutil.rmtree(OUTPUT_FOLDER)
+        os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+        consolidate_csv_to_geoparquet_partitioned(TEST_DATA_FOLDER, PARTITIONED_DATA_PATH)
 
     yield
 
@@ -33,7 +41,7 @@ def test_geoparquet_data_integrity():
     parquet_files = []
     for root, dirs, files in os.walk(PARTITIONED_DATA_PATH):
         for file in files:
-            if file.endswith('.parquet'):
+            if file == 'data.parquet' and 'lon_grid=' in root and 'lat_grid=' in root:
                 parquet_files.append(os.path.join(root, file))
 
     assert parquet_files, "No partitioned Parquet files found."

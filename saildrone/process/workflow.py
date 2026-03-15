@@ -24,6 +24,7 @@ from saildrone.utils import load_local_files, get_metadata_for_files
 from saildrone.denoise import (background_noise_mask, impulsive_noise_mask,
                                build_full_mask, apply_full_mask, transient_noise_mask, attenuation_mask)
 
+from .bathymetry import estimate_seabed_depth
 from .seabed import mask_true_seabed
 from .echodata import open_echodata
 from .sv_dataset import compute_sv
@@ -304,11 +305,6 @@ def _process_file_workflow(
         sv_dataset = ensure_channel_labels(sv_dataset, add_freq=True)
 
         sv_dataset_denoised = apply_denoising(sv_dataset, **kwargs)
-        sv_dataset_seabed = None
-
-        if apply_seabed_mask:
-            ds_Sv = sv_dataset_denoised if sv_dataset_denoised is not None else sv_dataset
-            sv_dataset_seabed = mask_true_seabed(ds_Sv)
 
         depth_1d = (
             sv_dataset["depth"]
@@ -326,13 +322,6 @@ def _process_file_workflow(
         if sv_dataset_denoised is not None:
             sv_dataset_denoised = (
                 sv_dataset_denoised
-                .assign_coords(depth=("range_sample", depth_1d))
-                .swap_dims({"range_sample": "depth"})
-            )
-
-        if sv_dataset_seabed is not None:
-            sv_dataset_seabed = (
-                sv_dataset_seabed
                 .assign_coords(depth=("range_sample", depth_1d))
                 .swap_dims({"range_sample": "depth"})
             )
@@ -373,16 +362,6 @@ def _process_file_workflow(
                                                             container_name=echograms_container)
         echogram_files.extend(echogram_files_denoised)
 
-    if sv_dataset_seabed is not None and plot_echograms:
-        echogram_files_seabed = plot_and_upload_echograms(sv_dataset_seabed,
-                                                          cruise_id=cruise_id,
-                                                          file_base_name=file_name,
-                                                          file_name=f"{file_name}_seabed",
-                                                          output_path=output_path,
-                                                          save_to_blobstorage=save_to_blobstorage,
-                                                          cmap=colormap,
-                                                          container_name=echograms_container)
-        echogram_files.extend(echogram_files_seabed)
     #####################################################################
     # 4. Compute MVBS
     #####################################################################
@@ -455,7 +434,41 @@ def _process_file_workflow(
             })
 
     #####################################################################
-    # 7. Compute NASC
+    # 7. Seabed masking (runs after location data is available)
+    #####################################################################
+    sv_dataset_seabed = None
+
+    if apply_seabed_mask:
+        ds_Sv = sv_dataset_denoised if sv_dataset_denoised is not None else sv_dataset
+
+        # Use bathymetric lookup to decide if seabed detection is feasible
+        estimated_depth = estimate_seabed_depth(ds_Sv)
+        max_range = float(ds_Sv["echo_range"].max().values)
+
+        if estimated_depth is not None and estimated_depth > max_range:
+            logging.info(
+                f"Skipping seabed masking: ocean depth ({estimated_depth:.0f} m) "
+                f"exceeds instrument range ({max_range:.0f} m)"
+            )
+        else:
+            r1_m = min(estimated_depth + 50, max_range) if estimated_depth else 1000
+            sv_dataset_seabed = mask_true_seabed(ds_Sv, r1_m=r1_m)
+
+        if sv_dataset_seabed is not None and plot_echograms:
+            echogram_files_seabed = plot_and_upload_echograms(
+                sv_dataset_seabed,
+                cruise_id=cruise_id,
+                file_base_name=file_name,
+                file_name=f"{file_name}_seabed",
+                output_path=output_path,
+                save_to_blobstorage=save_to_blobstorage,
+                cmap=colormap,
+                container_name=echograms_container)
+            if echogram_files is not None:
+                echogram_files.extend(echogram_files_seabed)
+
+    #####################################################################
+    # 8. Compute NASC
     #####################################################################
     if compute_nasc_opt:
         ds_NASC = compute_and_save_nasc(cruise_id, file_name, output_path, processed_container_name,
@@ -467,7 +480,7 @@ def _process_file_workflow(
         dist_max = None
 
     #####################################################################
-    # 8. Save the processed data to storage
+    # 9. Save the processed data to storage
     #####################################################################
     sv_zarr_path, zarr_store = _save_processed_data(
         sv_dataset,
@@ -504,7 +517,7 @@ def _process_file_workflow(
             save_to_blobstorage=save_to_blobstorage,
         )
     #####################################################################
-    # 9. Update DB with processing results
+    # 10. Update DB with processing results
     #####################################################################
     payload.update({
         "distance": dist_max,
@@ -632,7 +645,7 @@ def _save_processed_data(
     elif output_path and save_to_directory:
         os.makedirs(f"{output_path}/{base_file_name}", exist_ok=True)
         sv_zarr_path = f"{output_path}/{base_file_name}/{file_name}.zarr"
-        sv_dataset.to_zarr(sv_zarr_path, mode="w")
+        sv_dataset.to_zarr(sv_zarr_path, mode="w", zarr_format=2)
         zarr_store = sv_zarr_path
     else:
         sv_zarr_path, zarr_store = None, None

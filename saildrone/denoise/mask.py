@@ -10,7 +10,7 @@ def build_full_mask(
     mask_unfeasible: bool = False,
     pulse_length = None
 ) -> xr.DataArray:
-    n_ch = ds.dims["channel"]
+    n_ch = ds.sizes["channel"]
 
     stage_masks = {stage_name: [] for stage_name in stages}
 

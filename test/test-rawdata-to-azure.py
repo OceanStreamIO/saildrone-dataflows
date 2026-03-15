@@ -2,11 +2,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from dotenv import load_dotenv
 from echopype.convert.api import open_raw
 from echopype.commongrid import compute_NASC, compute_MVBS
 
 from saildrone.process.workflow import compute_sv
 from saildrone.store import ensure_container_exists, open_converted, save_zarr_store
+
+load_dotenv()
 
 TEST_DATA_FOLDER = "./test/data"
 OUTPUT_FOLDER = "./test/processed"
@@ -25,6 +28,13 @@ def test_convert_and_write_to_azure():
 
     sv_dataset = compute_sv(echodata)
     sv_dataset.to_zarr(store=f'./test/combined/{filename}.zarr', mode='w', consolidated=True)
+
+    # Add synthetic lat/lon for NASC computation (needs location data)
+    n_pings = sv_dataset.sizes['ping_time']
+    sv_dataset = sv_dataset.assign_coords(
+        latitude=('ping_time', np.linspace(21.0, 21.1, n_pings)),
+        longitude=('ping_time', np.linspace(-158.0, -157.9, n_pings)),
+    )
 
     ds_NASC = compute_NASC(
         sv_dataset,
